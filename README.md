@@ -10,6 +10,8 @@ The long-standing `net-http-digest_auth` gem is a small RFC 2617-era implementat
 
 ## Install
 
+Requires Ruby 3.3+.
+
 ~~~sh
 gem install digestory
 ~~~
@@ -118,10 +120,10 @@ If `Digestory::Challenge.parse` sees Digest challenges but every Digest challeng
 
 ### Protection spaces
 
-Digestory parses the RFC 7616 `domain` parameter and exposes:
+Digestory parses the RFC 7616 `domain` parameter and exposes `Challenge#protects?`. When a challenge declares a `domain`, pass an absolute URI or an explicit `base_uri:` (relative targets without a `base_uri:` fail closed and return `false`):
 
 ~~~ruby
-challenge.protects?("/private/report")
+challenge.protects?("https://example.org/private/report")
 challenge.protects?(
   "/private/report",
   base_uri: "https://example.org"
@@ -140,15 +142,17 @@ session = Digestory::Session.new(
 
 When enforcement is enabled, Digestory fails closed if a relative request target cannot be associated with an absolute origin. Without `enforce_domain`, `domain` remains metadata and applications can make their own protection-space decisions. This is useful for legacy integrations where a server's domain declaration is incomplete or non-standard.
 
+### Session state limits
+
+Long-lived sessions bound the number of distinct nonce states by default (`max_nonce_states: 1024`). Configure `max_nonce_states:` when a larger working set is required; when the bound is reached, Digestory refuses a new nonce rather than evicting state and risking nonce-count reuse.
+
 ### `auth-int` request bodies
 
 An empty entity body is represented by `entity_body: nil` and is valid for `auth-int`.
 
 For a replayable IO, Digestory temporarily reads and restores the original position. Non-seekable streams are rejected so authentication does not silently consume a request body that the HTTP client cannot replay.
 
-Long-lived sessions bound the number of distinct nonce states by default. Configure `max_nonce_states:` when a larger working set is required; when the bound is reached, Digestory refuses a new nonce rather than evicting state and risking nonce-count reuse.
-
-For large or non-replayable bodies, provide the already-computed digest:
+For large or non-replayable bodies, provide the already-computed digest and select `qop: "auth-int"` (or configure `qop_preference: ["auth-int"]`, since the default `%w[auth auth-int]` selects `"auth"` when a challenge advertises both and raises `Digestory::InvalidEntityBody` if `entity_digest` is supplied):
 
 ~~~ruby
 entity_digest = Digestory::Algorithm.digest("SHA-256", "contents of body")
@@ -157,6 +161,7 @@ context = session.authorize_with_context(
   challenge: challenge,
   method: "POST",
   uri: "/upload",
+  qop: "auth-int",
   entity_digest: entity_digest
 )
 ~~~
@@ -206,6 +211,8 @@ See [SECURITY.md](SECURITY.md) for vulnerability reporting and the protocol secu
 ## Testing
 
 ~~~sh
+rake test
+# Or run test files directly without Rake:
 ruby -Ilib -Itest -e 'Dir["test/**/*_test.rb"].sort.each { |f| require File.expand_path(f) }'
 gem build digestory.gemspec
 gem install --local digestory-0.1.2.gem --no-document
@@ -214,3 +221,11 @@ gem install --local digestory-0.1.2.gem --no-document
 The test suite includes RFC/FIPS vectors, compatibility regressions, header-parser security tests, deterministic malformed-input fuzz smoke tests, protection-space and request-context regressions, local HTTP interoperability, and optional `curl --digest` interoperability.
 
 The suite also covers SHA-512/256 digest construction, replay-safe `auth-int` handling, URI rejection, bounded session state, and compatibility-cache hygiene. External-server behavior remains environment-dependent, so local integration tests are supplemented by independent protocol vectors and parser/security regressions.
+
+## Contributing & Changelog
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for development guidelines and [CHANGELOG.md](CHANGELOG.md) for release history.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
